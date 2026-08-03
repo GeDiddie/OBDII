@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Multi-mode Bus Scantool</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div class="bg-grid"></div>
+    <div class="bg-glow"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </div>
+        <div>
+          <h1>Multi-mode Bus Scantool</h1>
+          <p class="subtitle">Discovery · 9-pin J1939 · OBD-II · 10-pin CAN · NMEA 2000</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <div id="wsBadge" class="badge badge-muted">WS connecting…</div>
+        <button id="btnConnect" class="btn btn-primary" type="button">Reconnect</button>
+        <button id="btnDisconnect" class="btn btn-ghost" type="button">Disconnect</button>
+      </div>
+    </header>
+
+    <section class="mode-bar panel">
+      <div class="panel-head tight">
+        <h2>Bus mode</h2>
+        <span class="muted" id="modeHint">pick connector path / decode strategy</span>
+      </div>
+      <div id="modeToggle" class="mode-toggle" role="tablist" aria-label="Bus mode"></div>
+      <p class="mode-desc" id="modeDesc">—</p>
+    </section>
+
+    <main class="layout">
+      <section class="panel link-panel">
+        <div class="panel-head">
+          <h2>Link</h2>
+          <span id="phasePill" class="pill">idle</span>
+        </div>
+
+        <div class="status-hero" id="statusHero">
+          <div class="pulse" id="statusPulse"></div>
+          <div>
+            <div class="status-title" id="statusTitle">Starting auto-connect…</div>
+            <div class="status-sub" id="statusSub">Scanning Bluetooth serial ports</div>
+          </div>
+        </div>
+
+        <div class="kv-grid">
+          <div class="kv"><span>Port</span><strong id="kvPort">—</strong></div>
+          <div class="kv"><span>Baud</span><strong id="kvBaud">—</strong></div>
+          <div class="kv"><span>Protocol</span><strong id="kvProto">—</strong></div>
+          <div class="kv"><span>Filter</span><strong id="kvFilter">—</strong></div>
+          <div class="kv"><span>Mode</span><strong id="kvMode">—</strong></div>
+          <div class="kv"><span>Bus</span><strong id="kvBus">—</strong></div>
+          <div class="kv wide"><span>ELM</span><strong id="kvId">—</strong></div>
+        </div>
+
+        <div class="meter-row">
+          <div class="meter">
+            <label>CAN / msgs</label>
+            <strong id="statFrames">0</strong>
+          </div>
+          <div class="meter">
+            <label>DM1 / DTC</label>
+            <strong id="statDm1">0</strong>
+          </div>
+          <div class="meter">
+            <label>Unique IDs</label>
+            <strong id="statUnique">0</strong>
+          </div>
+          <div class="meter">
+            <label>Translated</label>
+            <strong id="statTranslated">0</strong>
+          </div>
+          <div class="meter">
+            <label>Heals</label>
+            <strong id="statHeals">0</strong>
+          </div>
+          <div class="meter">
+            <label>Reconnects</label>
+            <strong id="statReconnects">0</strong>
+          </div>
+        </div>
+
+        <div class="ports-block">
+          <div class="panel-head tight">
+            <h3>Serial ports</h3>
+            <span class="muted" id="portsHint">auto-picks best BT COM</span>
+          </div>
+          <div id="portsList" class="ports-list"></div>
+        </div>
+      </section>
+
+      <section class="panel live-panel">
+        <div class="panel-head">
+          <h2>Live / translated</h2>
+          <span class="muted" id="liveUpdated">waiting for data</span>
+        </div>
+        <div id="liveGrid" class="live-grid">
+          <div class="empty-state">
+            <strong>No live signals yet</strong>
+            <p>Decoded J1939 / OBD / NMEA values appear here once traffic is recognized.</p>
+          </div>
+        </div>
+        <div class="panel-head tight" style="margin-top: 0.9rem">
+          <h3>Recent translations</h3>
+        </div>
+        <div id="translatedList" class="translated-list"></div>
+      </section>
+
+      <section class="panel discovery-panel">
+        <div class="panel-head">
+          <h2>Discovery catalog</h2>
+          <span class="muted" id="discoveryMeta">raw IDs · translate options</span>
+        </div>
+        <div id="discoveryOptions" class="discovery-options"></div>
+        <div id="discoveryList" class="discovery-list">
+          <div class="empty-state">
+            <strong>No CAN IDs cataloged</strong>
+            <p>Use Raw discovery or 10-pin / N2K modes to list what the bus is broadcasting.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel lamps-panel">
+        <div class="panel-head">
+          <h2>Lamps / status</h2>
+          <span class="muted" id="lampUpdated">waiting</span>
+        </div>
+        <div class="lamps">
+          <div class="lamp" data-lamp="mil">
+            <div class="lamp-orb"></div>
+            <div>
+              <strong>MIL</strong>
+              <span>Check engine</span>
+            </div>
+            <em id="lampMil">—</em>
+          </div>
+          <div class="lamp" data-lamp="redStop">
+            <div class="lamp-orb red"></div>
+            <div>
+              <strong>Red stop</strong>
+              <span>Stop engine</span>
+            </div>
+            <em id="lampRed">—</em>
+          </div>
+          <div class="lamp" data-lamp="amberWarning">
+            <div class="lamp-orb amber"></div>
+            <div>
+              <strong>Amber</strong>
+              <span>Warning</span>
+            </div>
+            <em id="lampAmber">—</em>
+          </div>
+          <div class="lamp" data-lamp="protect">
+            <div class="lamp-orb protect"></div>
+            <div>
+              <strong>Protect</strong>
+              <span>Derate / protect</span>
+            </div>
+            <em id="lampProtect">—</em>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel faults-panel">
+        <div class="panel-head">
+          <h2>Faults / DTCs</h2>
+          <button id="btnRefreshAdvice" class="btn btn-small" type="button">Re-translate</button>
+        </div>
+        <div id="overallAdvice" class="overall-advice hidden"></div>
+        <div id="faultsList" class="faults-list">
+          <div class="empty-state">
+            <strong>No faults yet</strong>
+            <p>
+              J1939 DM1 SPN/FMI or OBD-II Mode 03 codes appear here with actionable guidance when
+              available.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel heal-panel">
+        <div class="panel-head">
+          <h2>Self-heal log</h2>
+          <span class="muted">connectivity brain</span>
+        </div>
+        <div id="connectivityBox" class="connectivity-box hidden"></div>
+        <div id="healLog" class="heal-log"></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Local-only · serial stays on this PC · passive pin adapters only</span>
+      <span id="footerMeta">v—</span>
+    </footer>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>
