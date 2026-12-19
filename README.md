@@ -201,6 +201,7 @@ Runs DM1 parser tests, multi-mode helpers (bus modes, discovery classify, J1939 
 | Wi-Fi adapter unreachable | Join the dongle Wi-Fi (not the home router), confirm the LED is on, try `192.168.0.10:35000` then `:23` |
 | TCP connects but no ELM answer | Power-cycle the adapter; confirm it is a raw-TCP ELM327, not BLE-only |
 | Probe timeout | Wrong COM, dongle unpowered, try other bauds. On Wi-Fi, confirm you are associated to its network |
+| UI says Linked, then times out | Bluetooth SPP can take about 12s to open and reset. Link and setup have separate time budgets, and a successful link is not reset a second time |
 | DM1: no frames | Adapter/pinout, ignition ON, try protocol A/B, UI self-heal, or CLI `--no-filter --raw` |
 | Frames but no DM1 | UI drops filter automatically; confirm engine has active fault / broadcasts DM1 |
 | Multi-fault only partial | BAM reassembly is included; use CLI `--raw` to inspect TP.CM/TP.DT |

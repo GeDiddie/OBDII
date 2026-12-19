@@ -9,7 +9,7 @@
     "probe": "node probe-j1939.js",
     "ports": "node probe-j1939.js --list",
     "dm1": "node read-dm1.js",
-    "test": "node test/dm1-parse-test.js && node test/multi-mode-test.js && node test/tcp-elm-test.js && node test/tcp-api-test.js"
+    "test": "node test/dm1-parse-test.js && node test/multi-mode-test.js && node test/tcp-elm-test.js && node test/tcp-api-test.js && node test/slow-link-test.js"
   },
   "engines": {
     "node": ">=18"
