@@ -12,6 +12,7 @@
  *   npm run dm1 -- --port COM4 --protocol A
  *   npm run dm1 -- --port COM4 --protocol B --seconds 30
  *   npm run dm1 -- --port COM4 --raw
+ *   npm run dm1 -- --tcp 192.168.0.10:35000
  */
 
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -19,6 +20,8 @@ import {
   DEFAULT_BAUDS,
   listPorts,
   openFirstResponsive,
+  openTcpElm,
+  parseTcpEndpoint,
   pickCandidatePorts,
   printPorts,
   RESET_SETTLE_MS,
@@ -43,6 +46,9 @@ function parseArgs(argv) {
     raw: false,
     noFilter: false,
     help: false,
+    tcp: null,
+    host: null,
+    tcpPort: null,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -53,11 +59,20 @@ function parseArgs(argv) {
     else if (a === '--no-filter') args.noFilter = true;
     else if (a === '--port' || a === '-p') args.port = argv[++i];
     else if (a === '--baud' || a === '-b') args.baud = Number(argv[++i]);
+    else if (a === '--tcp') args.tcp = argv[++i];
+    else if (a === '--host') args.host = argv[++i];
+    else if (a === '--tcp-port') args.tcpPort = Number(argv[++i]);
     else if (a === '--protocol') args.protocol = String(argv[++i] || 'A').toUpperCase();
     else if (a === '--seconds' || a === '-s') args.seconds = Number(argv[++i]);
     else if (/^COM\d+$/i.test(a)) args.port = a.toUpperCase();
   }
 
+  if ((args.tcp || args.host) && args.port) {
+    throw new Error('Use either a serial --port or a Wi-Fi --tcp target, not both.');
+  }
+  if (args.tcpPort != null && !Number.isInteger(args.tcpPort)) {
+    throw new Error(`Invalid --tcp-port: ${args.tcpPort}`);
+  }
   if (args.baud != null && !Number.isFinite(args.baud)) {
     throw new Error(`Invalid baud rate: ${args.baud}`);
   }
@@ -82,6 +97,8 @@ Usage:
   node read-dm1.js --port COM4 --protocol auto
   node read-dm1.js --port COM4 --raw
   node read-dm1.js --port COM4 --no-filter
+  node read-dm1.js --tcp 192.168.0.10:35000
+  node read-dm1.js --host 192.168.0.10 --tcp-port 23 --protocol A
 
 Protocols:
   A     J1939 250 kbit (common black 9-pin)
@@ -331,42 +348,67 @@ async function main() {
   console.log('J1939 DM1 active-fault reader');
   console.log('-----------------------------');
 
-  const ports = await listPorts();
-  printPorts(ports);
-  if (args.list) return;
+  const useTcp = Boolean(args.tcp || args.host);
+  let listedPorts = [];
+  if (!useTcp) {
+    listedPorts = await listPorts();
+    printPorts(listedPorts);
+    if (args.list) return;
 
-  if (!ports.length) {
-    process.exitCode = 2;
+    if (!listedPorts.length) {
+      process.exitCode = 2;
+      return;
+    }
+  } else if (args.list) {
+    const ports = await listPorts();
+    printPorts(ports);
     return;
   }
-
-  let path = args.port;
-  if (!path) {
-    const candidates = pickCandidatePorts(ports);
-    path = candidates[0]?.path;
-  }
-  if (!path) {
-    console.error('No COM port found. Use --port COMx');
-    process.exitCode = 2;
-    return;
-  }
-
-  const bauds = args.baud ? [args.baud] : DEFAULT_BAUDS.slice(0, 3);
-  console.log(`Opening ${path} (bauds: ${bauds.join(', ')})...`);
 
   let session;
   let identity;
   let baudRate;
-  try {
-    ({ session, identity, baudRate } = await openFirstResponsive(path, bauds));
-  } catch (err) {
-    console.error(`Failed to talk to ELM on ${path}: ${err.message}`);
-    console.error('Tips: confirm outgoing Bluetooth COM port, dongle power, and pairing.');
-    process.exitCode = 2;
-    return;
-  }
+  let path;
 
-  console.log(`Linked: ${identity} @ ${baudRate} baud`);
+  if (useTcp) {
+    const ep = parseTcpEndpoint(args.tcp || { host: args.host, port: args.tcpPort ?? 35000 });
+    path = ep.target;
+    console.log(`Opening Wi-Fi ELM327 at ${path} ...`);
+    console.log('Join the dongle Wi-Fi (often OBDII / WiFi_OBD / V-LINK) before connecting.');
+    try {
+      ({ session, identity, baudRate } = await openTcpElm(ep.host, ep.port));
+    } catch (err) {
+      console.error(err.message);
+      process.exitCode = 2;
+      return;
+    }
+    console.log(`Linked: ${identity} via TCP ${path}`);
+  } else {
+    path = args.port;
+    if (!path) {
+      const candidates = pickCandidatePorts(listedPorts);
+      path = candidates[0]?.path;
+    }
+    if (!path) {
+      console.error('No COM port found. Use --port COMx');
+      process.exitCode = 2;
+      return;
+    }
+
+    const bauds = args.baud ? [args.baud] : DEFAULT_BAUDS.slice(0, 3);
+    console.log(`Opening ${path} (bauds: ${bauds.join(', ')})...`);
+
+    try {
+      ({ session, identity, baudRate } = await openFirstResponsive(path, bauds));
+    } catch (err) {
+      console.error(`Failed to talk to ELM on ${path}: ${err.message}`);
+      console.error('Tips: confirm outgoing Bluetooth COM port, dongle power, and pairing.');
+      process.exitCode = 2;
+      return;
+    }
+
+    console.log(`Linked: ${identity} @ ${baudRate} baud`);
+  }
 
   const protocols = args.protocol === 'AUTO' ? ['A', 'B'] : [args.protocol];
   let best = null;

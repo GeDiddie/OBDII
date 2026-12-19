@@ -12,10 +12,12 @@
  *   npm run probe -- --port COM5
  *   npm run probe -- --port COM5 --baud 38400
  *   npm run probe -- --all-bauds
+ *   npm run probe -- --tcp 192.168.0.10:35000
  */
 
 import { SerialPort } from 'serialport';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { ElmTcpSession, parseTcpEndpoint } from './lib/elm-session.js';
 
 const DEFAULT_BAUDS = [38400, 115200, 9600, 57600, 230400];
 const OPEN_TIMEOUT_MS = 4000;
@@ -29,6 +31,9 @@ function parseArgs(argv) {
     baud: null,
     allBauds: false,
     help: false,
+    tcp: null,
+    host: null,
+    tcpPort: null,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -38,7 +43,17 @@ function parseArgs(argv) {
     else if (a === '--all-bauds') args.allBauds = true;
     else if (a === '--port' || a === '-p') args.port = argv[++i];
     else if (a === '--baud' || a === '-b') args.baud = Number(argv[++i]);
+    else if (a === '--tcp') args.tcp = argv[++i];
+    else if (a === '--host') args.host = argv[++i];
+    else if (a === '--tcp-port') args.tcpPort = Number(argv[++i]);
     else if (/^COM\d+$/i.test(a)) args.port = a.toUpperCase();
+  }
+
+  if ((args.tcp || args.host) && args.port) {
+    throw new Error('Use either a serial --port or a Wi-Fi --tcp target, not both.');
+  }
+  if (args.tcpPort != null && !Number.isInteger(args.tcpPort)) {
+    throw new Error(`Invalid --tcp-port: ${args.tcpPort}`);
   }
 
   if (args.baud != null && !Number.isFinite(args.baud)) {
@@ -58,6 +73,8 @@ Usage:
   node probe-j1939.js --port COM5
   node probe-j1939.js --port COM5 --baud 38400
   node probe-j1939.js --all-bauds
+  node probe-j1939.js --tcp 192.168.0.10:35000
+  node probe-j1939.js --host 192.168.0.10 --tcp-port 23
 
 What "support" means here:
   PASS  = dongle accepts J1939 protocol select commands (ATSP A / ATSP B)
@@ -257,7 +274,10 @@ function pickCandidatePorts(ports) {
 }
 
 async function probeAtBaud(path, baudRate) {
-  const session = new ElmSession(path, baudRate);
+  return runProbe(new ElmSession(path, baudRate), { path, baudRate });
+}
+
+async function runProbe(session, { path, baudRate }) {
   const result = {
     path,
     baudRate,
@@ -461,6 +481,26 @@ async function main() {
   console.log('------------------------------');
   console.log('This checks firmware command support only.');
   console.log('Car OBD power is enough; Cummins/J1939 bus is NOT required for this test.\n');
+
+  if (args.tcp || args.host) {
+    const ep = parseTcpEndpoint(args.tcp || { host: args.host, port: args.tcpPort ?? 35000 });
+    console.log(`Wi-Fi target: ${ep.target}`);
+    console.log('Join the dongle Wi-Fi (often OBDII / WiFi_OBD / V-LINK) before this probe.\n');
+    const result = await runProbe(new ElmTcpSession(ep.host, ep.port), {
+      path: ep.target,
+      baudRate: 'TCP',
+    });
+    printResult(result);
+    console.log('\n================ SUMMARY ================');
+    const j = `A=${result.j1939_250k}, B=${result.j1939_500k}`;
+    console.log(
+      `  ${result.path} @ ${result.baudRate}: ${String(result.verdict).toUpperCase()} (${j})` +
+        (result.identity ? ` | ${result.identity}` : '') +
+        (result.error && !result.linked ? ` | ${result.error}` : '')
+    );
+    process.exitCode = result.verdict === 'pass' ? 0 : result.linked ? 1 : 2;
+    return;
+  }
 
   const ports = await listPorts();
   if (args.list) return;

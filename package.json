@@ -1,6 +1,6 @@
 {
   "name": "obdii-j1939-probe",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Multi-mode ELM327 scantool: discovery, J1939/DM1, OBD-II, 10-pin CAN, NMEA 2000 decode",
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "probe": "node probe-j1939.js",
     "ports": "node probe-j1939.js --list",
     "dm1": "node read-dm1.js",
-    "test": "node test/dm1-parse-test.js && node test/multi-mode-test.js"
+    "test": "node test/dm1-parse-test.js && node test/multi-mode-test.js && node test/tcp-elm-test.js && node test/tcp-api-test.js"
   },
   "engines": {
     "node": ">=18"

@@ -23,7 +23,7 @@
         </div>
         <div>
           <h1>Multi-mode Bus Scantool</h1>
-          <p class="subtitle">Discovery · 9-pin J1939 · OBD-II · 10-pin CAN · NMEA 2000</p>
+          <p class="subtitle">Bluetooth serial · Wi-Fi TCP · Discovery · J1939 · OBD-II · NMEA 2000</p>
         </div>
       </div>
       <div class="top-actions">
@@ -59,7 +59,7 @@
 
         <div class="kv-grid">
           <div class="kv"><span>Port</span><strong id="kvPort">—</strong></div>
-          <div class="kv"><span>Baud</span><strong id="kvBaud">—</strong></div>
+          <div class="kv"><span id="kvBaudLabel">Baud</span><strong id="kvBaud">—</strong></div>
           <div class="kv"><span>Protocol</span><strong id="kvProto">—</strong></div>
           <div class="kv"><span>Filter</span><strong id="kvFilter">—</strong></div>
           <div class="kv"><span>Mode</span><strong id="kvMode">—</strong></div>
@@ -96,10 +96,50 @@
 
         <div class="ports-block">
           <div class="panel-head tight">
-            <h3>Serial ports</h3>
-            <span class="muted" id="portsHint">auto-picks best BT COM</span>
+            <h3>Adapter link</h3>
+            <span class="muted" id="transportHint">Bluetooth COM or Wi-Fi TCP</span>
           </div>
-          <div id="portsList" class="ports-list"></div>
+          <div id="transportToggle" class="mode-toggle transport-toggle" role="tablist" aria-label="Adapter link">
+            <button type="button" class="mode-chip active" data-transport="serial" role="tab" aria-selected="true">
+              Serial / Bluetooth
+            </button>
+            <button type="button" class="mode-chip" data-transport="tcp" role="tab" aria-selected="false">
+              Wi-Fi (TCP)
+            </button>
+          </div>
+
+          <div id="serialPane">
+            <div class="panel-head tight">
+              <h3>Serial ports</h3>
+              <span class="muted" id="portsHint">auto-picks best BT COM</span>
+            </div>
+            <div id="portsList" class="ports-list"></div>
+          </div>
+
+          <div id="tcpPane" class="hidden">
+            <div class="panel-head tight">
+              <h3>Wi-Fi ELM327</h3>
+              <span class="muted">join the dongle Wi-Fi first</span>
+            </div>
+            <div id="tcpPresets" class="ports-list"></div>
+            <form id="tcpForm" class="tcp-form">
+              <label>
+                Host
+                <input id="tcpHost" name="host" type="text" value="192.168.0.10" autocomplete="off" spellcheck="false" />
+              </label>
+              <label>
+                Port
+                <input id="tcpPort" name="port" type="number" min="1" max="65535" value="35000" inputmode="numeric" />
+              </label>
+              <button type="submit" class="btn btn-primary btn-small">Connect</button>
+            </form>
+            <p id="tcpError" class="tcp-error hidden"></p>
+            <p class="tcp-note">
+              Most clones use <strong>192.168.0.10</strong> port <strong>35000</strong>. Some use port
+              <strong>23</strong>. This PC must be joined to the adapter's Wi-Fi (often OBDII / WiFi_OBD /
+              V-LINK), not your home network.
+            </p>
+          </div>
         </div>
       </section>
 
@@ -203,7 +243,7 @@
     </main>
 
     <footer class="footer">
-      <span>Local-only · serial stays on this PC · passive pin adapters only</span>
+      <span>Local-only · Bluetooth serial or Wi-Fi TCP · passive pin adapters only</span>
       <span id="footerMeta">v—</span>
     </footer>
 
