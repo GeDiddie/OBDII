@@ -8,6 +8,7 @@ const els = {
   statusTitle: $('statusTitle'),
   statusSub: $('statusSub'),
   kvPort: $('kvPort'),
+  kvBaudLabel: $('kvBaudLabel'),
   kvBaud: $('kvBaud'),
   kvProto: $('kvProto'),
   kvFilter: $('kvFilter'),
@@ -21,6 +22,15 @@ const els = {
   statHeals: $('statHeals'),
   statReconnects: $('statReconnects'),
   portsList: $('portsList'),
+  transportToggle: $('transportToggle'),
+  transportHint: $('transportHint'),
+  serialPane: $('serialPane'),
+  tcpPane: $('tcpPane'),
+  tcpPresets: $('tcpPresets'),
+  tcpForm: $('tcpForm'),
+  tcpHost: $('tcpHost'),
+  tcpPort: $('tcpPort'),
+  tcpError: $('tcpError'),
   modeToggle: $('modeToggle'),
   modeDesc: $('modeDesc'),
   modeHint: $('modeHint'),
@@ -50,6 +60,13 @@ let ws = null;
 let reconnectDelay = 800;
 let advice = null;
 let modesCache = [];
+let uiTransport = 'serial';
+let transportInitialized = false;
+
+const FALLBACK_WIFI_PRESETS = [
+  { id: 'elm-wifi-35000', label: '192.168.0.10:35000', host: '192.168.0.10', port: 35000, note: 'Most Wi-Fi ELM327 clones' },
+  { id: 'elm-wifi-23', label: '192.168.0.10:23', host: '192.168.0.10', port: 23, note: 'Some adapters use port 23' },
+];
 
 function wsUrl() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -113,6 +130,7 @@ function connectWs() {
       els.footerMeta.textContent = `v${msg.version || '—'}`;
     } else if (msg.type === 'error') {
       console.warn('server error', msg.error);
+      if (msg.error) showTcpError(msg.error);
     }
   });
 }
@@ -134,9 +152,25 @@ function protocolLabel(proto) {
   return String(proto);
 }
 
+function linkWhere() {
+  if (state?.transport === 'tcp') {
+    const host = state.tcpHost && state.tcpPort ? `${state.tcpHost}:${state.tcpPort}` : state.port;
+    return host ? `${host} · Wi-Fi TCP` : 'Wi-Fi TCP';
+  }
+  return state?.port || 'COM?';
+}
+
 function modeStatusCopy(modeId, phase) {
   const m = state?.modeInfo;
+  const wifi = state?.transport === 'tcp';
   if (phase === 'scanning' || phase === 'connecting') {
+    if (wifi) {
+      const dest = state.tcpHost ? `${state.tcpHost}:${state.tcpPort}` : 'Wi-Fi ELM327';
+      return {
+        title: 'Connecting to Wi-Fi ELM327…',
+        sub: `${dest} · join the dongle Wi-Fi network if this fails`,
+      };
+    }
     return {
       title: 'Auto-connecting to OBD dongle…',
       sub: `Mode ${m?.shortLabel || modeId} · trying Bluetooth COM ports`,
@@ -158,14 +192,14 @@ function modeStatusCopy(modeId, phase) {
     if (modeId === 'obdii') {
       return {
         title: state.stats?.frames ? 'OBD-II polling live data' : 'OBD-II linked — polling PIDs',
-        sub: `${state.port || 'COM?'} · ${protocolLabel(state.protocol)} · Mode 01/03`,
+        sub: `${linkWhere()} · ${protocolLabel(state.protocol)} · Mode 01/03`,
       };
     }
     if (modeId === 'discovery' || modeId === 'can-10pin') {
       const n = state.stats?.uniqueIds || state.discovery?.totalUniqueIds || 0;
       return {
         title: n ? `Cataloging bus · ${n} unique ID(s)` : 'Sniffing open bus…',
-        sub: `${state.port || 'COM?'} · ${m?.busHint || 'CAN'} · click translate options when ready`,
+        sub: `${linkWhere()} · ${m?.busHint || 'CAN'} · click translate options when ready`,
       };
     }
     if (modeId === 'nmea2000') {
@@ -173,13 +207,13 @@ function modeStatusCopy(modeId, phase) {
         title: state.stats?.translatedCount
           ? 'NMEA 2000 decode active'
           : 'On CAN — waiting for N2K PGNs',
-        sub: `${state.port || 'COM?'} · software PGN decode (not NMEA0183 UART)`,
+        sub: `${linkWhere()} · software PGN decode (not NMEA0183 UART)`,
       };
     }
     // j1939 default
     return {
       title: state.stats?.dm1Count ? 'Monitoring DM1 — faults updating' : 'On bus — waiting for DM1',
-      sub: `${state.port || 'COM?'} · protocol ${state.protocol || '?'} · ${state.identity || 'ELM'}`,
+      sub: `${linkWhere()} · protocol ${state.protocol || '?'} · ${state.identity || 'ELM'}`,
     };
   }
   if (state?.connected) {
@@ -237,7 +271,13 @@ function renderStatus() {
   els.statusSub.textContent = copy.sub;
 
   els.kvPort.textContent = state.port || '—';
-  els.kvBaud.textContent = state.baudRate ?? '—';
+  if (state.transport === 'tcp') {
+    els.kvBaudLabel.textContent = 'Link';
+    els.kvBaud.textContent = 'TCP';
+  } else {
+    els.kvBaudLabel.textContent = 'Baud';
+    els.kvBaud.textContent = state.baudRate ?? '—';
+  }
   els.kvProto.textContent = protocolLabel(state.protocol);
   els.kvFilter.textContent =
     state.filterEnabled == null ? '—' : state.filterEnabled ? 'CRA DM1' : 'open bus';
@@ -253,17 +293,58 @@ function renderStatus() {
   els.statReconnects.textContent = String(state.stats?.reconnects ?? 0);
 }
 
+function syncTransportFromState() {
+  if (!state || transportInitialized) return;
+  uiTransport = state.transport === 'tcp' ? 'tcp' : 'serial';
+  transportInitialized = true;
+  if (state.tcpHost && els.tcpHost && !els.tcpHost.matches(':focus')) {
+    els.tcpHost.value = state.tcpHost;
+    els.tcpPort.value = String(state.tcpPort || 35000);
+  }
+}
+
+function showTcpError(message) {
+  if (!els.tcpError) return;
+  if (!message) {
+    els.tcpError.textContent = '';
+    els.tcpError.classList.add('hidden');
+    return;
+  }
+  els.tcpError.textContent = message;
+  els.tcpError.classList.remove('hidden');
+}
+
+function renderTransportChrome() {
+  const wifi = uiTransport === 'tcp';
+  els.serialPane?.classList.toggle('hidden', wifi);
+  els.tcpPane?.classList.toggle('hidden', !wifi);
+  if (els.transportHint) {
+    els.transportHint.textContent = wifi
+      ? 'raw TCP to the adapter Wi-Fi'
+      : 'auto-picks best Bluetooth COM';
+  }
+  for (const btn of els.transportToggle?.querySelectorAll('[data-transport]') || []) {
+    const on = btn.getAttribute('data-transport') === uiTransport;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+}
+
 function renderPorts() {
   if (!state) return;
+  syncTransportFromState();
+  renderTransportChrome();
+  renderTcpPresets();
+
   const ports = state.ports || [];
   if (!ports.length) {
-    els.portsList.innerHTML = `<div class="empty-state" style="padding:0.8rem"><strong>No COM ports</strong><p>Pair and power the Bluetooth dongle.</p></div>`;
+    els.portsList.innerHTML = `<div class="empty-state" style="padding:0.8rem"><strong>No COM ports</strong><p>Pair and power the Bluetooth dongle, or switch to Wi-Fi (TCP).</p></div>`;
     return;
   }
 
   els.portsList.innerHTML = ports
     .map((p) => {
-      const active = state.port === p.path;
+      const active = state.transport !== 'tcp' && state.port === p.path;
       const name = escapeHtml(p.friendlyName || p.pnpId || 'serial');
       return `<button class="port-row ${active ? 'active' : ''}" type="button" data-port="${escapeAttr(p.path)}">
         <strong>${escapeHtml(p.path)}</strong>
@@ -274,9 +355,64 @@ function renderPorts() {
 
   for (const btn of els.portsList.querySelectorAll('[data-port]')) {
     btn.addEventListener('click', () => {
-      send({ type: 'connect', port: btn.getAttribute('data-port') });
+      uiTransport = 'serial';
+      transportInitialized = true;
+      renderTransportChrome();
+      showTcpError('');
+      send({ type: 'connect', transport: 'serial', port: btn.getAttribute('data-port') });
     });
   }
+}
+
+function wifiPresets() {
+  return state?.wifiPresets?.length ? state.wifiPresets : FALLBACK_WIFI_PRESETS;
+}
+
+function renderTcpPresets() {
+  if (!els.tcpPresets) return;
+  const presets = wifiPresets();
+  els.tcpPresets.innerHTML = presets
+    .map((p) => {
+      const active =
+        state?.transport === 'tcp' &&
+        state?.tcpHost === p.host &&
+        Number(state?.tcpPort) === Number(p.port);
+      return `<button class="port-row ${active ? 'active' : ''}" type="button" data-host="${escapeAttr(
+        p.host
+      )}" data-tcp-port="${escapeAttr(p.port)}">
+        <strong>${escapeHtml(p.label || `${p.host}:${p.port}`)}</strong>
+        <span>${escapeHtml(p.note || 'Wi-Fi ELM327')}</span>
+      </button>`;
+    })
+    .join('');
+
+  for (const btn of els.tcpPresets.querySelectorAll('[data-host]')) {
+    btn.addEventListener('click', () => {
+      const host = btn.getAttribute('data-host');
+      const tcpPort = Number(btn.getAttribute('data-tcp-port'));
+      els.tcpHost.value = host;
+      els.tcpPort.value = String(tcpPort);
+      connectTcp(host, tcpPort);
+    });
+  }
+}
+
+function connectTcp(host, tcpPort) {
+  uiTransport = 'tcp';
+  transportInitialized = true;
+  renderTransportChrome();
+  const cleanHost = String(host || '').trim();
+  const portNum = Number(tcpPort);
+  if (!cleanHost) {
+    showTcpError('Enter the adapter host, for example 192.168.0.10.');
+    return;
+  }
+  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+    showTcpError('Enter a TCP port from 1 to 65535. Most Wi-Fi ELM327 adapters use 35000.');
+    return;
+  }
+  showTcpError('');
+  send({ type: 'connect', transport: 'tcp', host: cleanHost, tcpPort: portNum });
 }
 
 function humanizeKey(key) {
@@ -559,8 +695,22 @@ function send(obj) {
     fetch('/api/connect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ port: obj.port || null }),
-    }).catch(console.warn);
+      body: JSON.stringify({
+        transport: obj.transport || undefined,
+        port: obj.port || undefined,
+        host: obj.host || undefined,
+        tcpPort: obj.tcpPort || undefined,
+      }),
+    })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.state) {
+          state = j.state;
+          render();
+        }
+        if (!j.ok && j.error) showTcpError(j.error);
+      })
+      .catch(console.warn);
   } else if (obj.type === 'disconnect') {
     fetch('/api/disconnect', { method: 'POST' }).catch(console.warn);
   } else if (obj.type === 'set-mode' || obj.type === 'mode') {
@@ -602,9 +752,30 @@ function escapeAttr(s) {
   return escapeHtml(s).replaceAll("'", '&#39;');
 }
 
-els.btnConnect.addEventListener('click', () => send({ type: 'connect' }));
+els.btnConnect.addEventListener('click', () => {
+  if (uiTransport === 'tcp') {
+    connectTcp(els.tcpHost.value, els.tcpPort.value);
+    return;
+  }
+  showTcpError('');
+  send({ type: 'connect', transport: 'serial', port: state?.transport === 'serial' ? state.port : undefined });
+});
 els.btnDisconnect.addEventListener('click', () => send({ type: 'disconnect' }));
 els.btnRefreshAdvice.addEventListener('click', () => send({ type: 'refresh-advice' }));
+
+for (const btn of els.transportToggle?.querySelectorAll('[data-transport]') || []) {
+  btn.addEventListener('click', () => {
+    uiTransport = btn.getAttribute('data-transport') === 'tcp' ? 'tcp' : 'serial';
+    transportInitialized = true;
+    showTcpError('');
+    renderTransportChrome();
+  });
+}
+
+els.tcpForm?.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  connectTcp(els.tcpHost.value, els.tcpPort.value);
+});
 
 fetch('/api/health')
   .then((r) => r.json())
