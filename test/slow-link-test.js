@@ -126,7 +126,7 @@ console.log('slow-link timeout tests\n');
 
 await test('link and setup budgets cover a slow Bluetooth-style open', async () => {
   assert.ok(DEFAULT_LINK_TIMEOUT_MS >= 20000);
-  assert.ok(DEFAULT_SETUP_TIMEOUT_MS >= 15000);
+  assert.ok(DEFAULT_SETUP_TIMEOUT_MS >= 60000);
   assert.ok(
     DEFAULT_LINK_TIMEOUT_MS + DEFAULT_SETUP_TIMEOUT_MS >= 45000,
     'combined budget must cover a ~12s Windows SPP link plus setup'
@@ -192,6 +192,60 @@ await test('setup timeout is independent of a finished link', async () => {
   } finally {
     await svc.stop();
     await closeServer(elm.server);
+  }
+});
+
+await test('first OBD poll is outside the setup timeout', async () => {
+  // Setup commands are instant. The first RPM poll takes longer than the
+  // setup budget. That poll used to be inside the budget and aborted a
+  // link that had already read a live value.
+  const pollDelayMs = 400;
+  const server = net.createServer((socket) => {
+    server.sockets.add(socket);
+    socket.on('close', () => server.sockets.delete(socket));
+    socket.on('error', () => {});
+    socket.setNoDelay(true);
+    let buf = '';
+    socket.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      while (buf.includes('\r')) {
+        const idx = buf.indexOf('\r');
+        const cmd = buf.slice(0, idx).replace(/\n/g, '').trim().toUpperCase();
+        buf = buf.slice(idx + 1);
+        if (!cmd) {
+          socket.write('>');
+          continue;
+        }
+        const reply = () => {
+          if (socket.destroyed) return;
+          if (cmd === 'ATI' || cmd === 'ATZ') socket.write('ELM327 v1.5\r>');
+          else if (cmd === '010C') socket.write('41 0C 1A F8\r>');
+          else if (cmd.startsWith('AT') || cmd.startsWith('01')) socket.write('OK\r>');
+          else socket.write('NO DATA\r>');
+        };
+        if (cmd === '010C') setTimeout(reply, pollDelayMs);
+        else reply();
+      }
+    });
+  });
+  server.sockets = new Set();
+  const port = await listen(server);
+  const svc = scanner({
+    mode: 'obdii',
+    linkTimeoutMs: 3000,
+    setupTimeoutMs: 250,
+    obdPollMs: 600000,
+  });
+  try {
+    await svc.connect({ transport: 'tcp', host: '127.0.0.1', port }, { force: true });
+    const state = svc.getState();
+    assert.equal(state.connected, true, state.lastError || '');
+    assert.equal(state.mode, 'obdii');
+    assert.equal(state.live?.engineRpm?.value, 1726);
+    assert.ok(!state.healLog.some((e) => /Timed out setting up/.test(e.message)));
+  } finally {
+    await svc.stop();
+    await closeServer(server);
   }
 });
 
