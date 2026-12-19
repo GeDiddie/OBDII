@@ -214,11 +214,36 @@ await test('command timeout, abrupt drop, and reconnect cleanup', async () => {
     await session.close();
 
     const again = new ElmTcpSession('127.0.0.1', port, { connectTimeoutMs: 1000 });
-    await again.open();
-    const id = await again.sendCommand('ATI', { timeoutMs: 1000 });
-    assert.match(id.text, /ELM327/);
-    await again.close();
+    try {
+      await again.open();
+      const id = await again.sendCommand('ATI', { timeoutMs: 1000 });
+      assert.match(id.text, /ELM327/);
+    } finally {
+      await again.close();
+    }
   } finally {
+    await session.close();
+    await closeServer(server);
+  }
+});
+
+await test('a failed TCP write does not leave an unhandled rejection', async () => {
+  const server = createMockElm();
+  const port = await listen(server);
+  const session = new ElmTcpSession('127.0.0.1', port, { connectTimeoutMs: 1000 });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    await session.open();
+    session.port.write = () => {
+      throw new Error('write failed');
+    };
+    await assert.rejects(session.sendCommand('ATI', { timeoutMs: 400 }), /write failed/);
+    await sleep(30);
+    assert.equal(unhandled.length, 0);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
     await session.close();
     await closeServer(server);
   }
@@ -303,6 +328,23 @@ await test('CLI help accepts a Wi-Fi target and rejects mixing it with a COM por
   );
   assert.notEqual(mixed.status, 0);
   assert.match(`${mixed.stdout}\n${mixed.stderr}`, /not both/);
+
+  const missingTcp = spawnSync(process.execPath, ['probe-j1939.js', '--tcp'], { encoding: 'utf8' });
+  assert.notEqual(missingTcp.status, 0);
+  assert.match(`${missingTcp.stdout}\n${missingTcp.stderr}`, /Missing value for --tcp/);
+
+  const flagHost = spawnSync(process.execPath, ['read-dm1.js', '--host', '--tcp-port', '23'], {
+    encoding: 'utf8',
+  });
+  assert.notEqual(flagHost.status, 0);
+  assert.match(`${flagHost.stdout}\n${flagHost.stderr}`, /Missing value for --host/);
+
+  const listWithTcp = spawnSync(
+    process.execPath,
+    ['probe-j1939.js', '--list', '--tcp', '192.168.0.10:35000'],
+    { encoding: 'utf8' }
+  );
+  assert.doesNotMatch(`${listWithTcp.stdout}\n${listWithTcp.stderr}`, /Wi-Fi target/);
 
   const dm1Help = spawnSync(process.execPath, ['read-dm1.js', '--help'], { encoding: 'utf8' });
   assert.equal(dm1Help.status, 0);

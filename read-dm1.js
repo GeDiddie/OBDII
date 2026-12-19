@@ -59,9 +59,9 @@ function parseArgs(argv) {
     else if (a === '--no-filter') args.noFilter = true;
     else if (a === '--port' || a === '-p') args.port = argv[++i];
     else if (a === '--baud' || a === '-b') args.baud = Number(argv[++i]);
-    else if (a === '--tcp') args.tcp = argv[++i];
-    else if (a === '--host') args.host = argv[++i];
-    else if (a === '--tcp-port') args.tcpPort = Number(argv[++i]);
+    else if (a === '--tcp') args.tcp = readOptionValue(argv, ++i, '--tcp');
+    else if (a === '--host') args.host = readOptionValue(argv, ++i, '--host');
+    else if (a === '--tcp-port') args.tcpPort = Number(readOptionValue(argv, ++i, '--tcp-port'));
     else if (a === '--protocol') args.protocol = String(argv[++i] || 'A').toUpperCase();
     else if (a === '--seconds' || a === '-s') args.seconds = Number(argv[++i]);
     else if (/^COM\d+$/i.test(a)) args.port = a.toUpperCase();
@@ -84,6 +84,14 @@ function parseArgs(argv) {
   }
 
   return args;
+}
+
+function readOptionValue(argv, index, flag) {
+  const value = argv[index];
+  if (value == null || value === '' || String(value).startsWith('-')) {
+    throw new Error(`Missing value for ${flag}`);
+  }
+  return value;
 }
 
 function printHelp() {

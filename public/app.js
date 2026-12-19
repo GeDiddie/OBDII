@@ -130,6 +130,7 @@ function connectWs() {
       els.footerMeta.textContent = `v${msg.version || '—'}`;
     } else if (msg.type === 'error') {
       console.warn('server error', msg.error);
+      if (msg.error) showTcpError(msg.error);
     }
   });
 }

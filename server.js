@@ -40,7 +40,9 @@ function parseArgs(argv) {
     else if (a === '--obd-port') process.env.OBD_PORT = argv[++i];
     else if (a === '--tcp') {
       const value = argv[++i];
-      if (!value) throw new Error('Missing value for --tcp (host:port)');
+      if (!value || String(value).startsWith('-')) {
+        throw new Error('Missing value for --tcp (host:port)');
+      }
       process.env.OBD_TCP = value;
       process.env.OBD_TRANSPORT = 'tcp';
     } else if (a === '--transport') process.env.OBD_TRANSPORT = argv[++i];

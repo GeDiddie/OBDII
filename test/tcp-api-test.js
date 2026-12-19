@@ -48,6 +48,8 @@ function closeServer(server) {
 function createMockElm({ silent = false } = {}) {
   const server = net.createServer((socket) => {
     socket.setNoDelay(true);
+    server.openSockets.add(socket);
+    socket.on('close', () => server.openSockets.delete(socket));
     let buf = '';
     let monitor = false;
     socket.on('error', () => {});
@@ -96,6 +98,7 @@ function createMockElm({ silent = false } = {}) {
       }
     });
   });
+  server.openSockets = new Set();
   return server;
 }
 
@@ -218,6 +221,15 @@ await test('POST /api/connect reaches a Wi-Fi ELM and can switch to OBD-II', asy
     assert.equal(obd.json.state.connected, true);
     assert.equal(obd.json.state.transport, 'tcp');
     assert.equal(obd.json.state.live?.engineRpm?.value, 1726);
+    assert.ok(elm.openSockets.size >= 1);
+
+    const serial = await postJson(base, '/api/connect', { transport: 'serial' });
+    assert.equal(serial.status, 200);
+    assert.equal(serial.json.state.transport, 'serial');
+    if (serial.json.state.connectivity?.issue === 'no-ports') {
+      await sleep(80);
+      assert.equal(elm.openSockets.size, 0);
+    }
 
     const off = await postJson(base, '/api/disconnect', {});
     assert.equal(off.json.state.connected, false);
