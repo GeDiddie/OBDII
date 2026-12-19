@@ -249,6 +249,35 @@ await test('a failed TCP write does not leave an unhandled rejection', async () 
   }
 });
 
+await test('a write slower than timeoutMs still receives the prompt', async () => {
+  const server = createMockElm();
+  const port = await listen(server);
+  const session = new ElmTcpSession('127.0.0.1', port, { connectTimeoutMs: 1000 });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on('unhandledRejection', onUnhandled);
+  const timeoutMs = 150;
+  try {
+    await session.open();
+    const originalWrite = session.writeRaw.bind(session);
+    session.writeRaw = async (text) => {
+      await sleep(timeoutMs + 250);
+      return originalWrite(text);
+    };
+    const started = Date.now();
+    const id = await session.sendCommand('ATI', { timeoutMs });
+    const elapsed = Date.now() - started;
+    assert.match(id.text, /ELM327 v1\.5/);
+    assert.ok(elapsed >= timeoutMs + 200, `returned in ${elapsed}ms, before the slow write finished`);
+    await sleep(30);
+    assert.equal(unhandled.length, 0);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    await session.close();
+    await closeServer(server);
+  }
+});
+
 await test('monitor mode streams a CAN line until a byte stops it', async () => {
   const server = createMockElm();
   const port = await listen(server);
